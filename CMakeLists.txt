@@ -352,6 +352,19 @@ if(BUILD_SHARED)
       )
       target_link_libraries(dmdutil-compare-dumps PUBLIC dmdutil_shared)
 
+      if(ENABLE_PIN2DMD OR ENABLE_PINDMD2)
+         add_executable(dmdutil-usb-info
+            src/tools/usbInfo.cpp
+         )
+         target_link_libraries(dmdutil-usb-info PUBLIC dmdutil_shared)
+         if(PLATFORM STREQUAL "win" OR PLATFORM STREQUAL "win-mingw")
+            target_link_libraries(dmdutil-usb-info PUBLIC setupapi)
+         endif()
+         if(POST_BUILD_COPY_EXT_LIBS)
+            add_dependencies(dmdutil-usb-info copy_ext_libs)
+         endif()
+      endif()
+
       if(POST_BUILD_COPY_EXT_LIBS)
          add_dependencies(dmdserver copy_ext_libs)
          add_dependencies(dmdserver_test copy_ext_libs)

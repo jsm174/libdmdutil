@@ -229,6 +229,7 @@ jobs:
           cp build/Release/dmdutil_test.exe tmp
           cp build/Release/dmdutil-play-dump.exe tmp
           cp build/Release/dmdutil-compare-dumps.exe tmp
+          cp build/Release/dmdutil-usb-info.exe tmp
           cp -r test tmp/
           cd tmp && 7z a -r ../libdmdutil-${{ needs.version.outputs.tag }}-${{ matrix.platform }}-${{ matrix.arch }}.zip *
       - if: (matrix.platform == 'win-mingw')
