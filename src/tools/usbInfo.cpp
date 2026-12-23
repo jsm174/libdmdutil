@@ -16,6 +16,7 @@
 
 #include "DMDUtil/DMDUtil.h"
 #include "devices/PinDMD2.h"
+#include "libserialport.h"
 
 namespace
 {
@@ -23,6 +24,7 @@ namespace
 uint16_t targetVendorId = 0x0314;
 uint16_t targetProductId = 0xe457;
 bool writeFrames = false;
+bool writeSerial = false;
 
 #if defined(_WIN32) || defined(_WIN64)
 std::string ToUpper(const char* pText)
@@ -240,6 +242,88 @@ int OpenDevice(libusb_device* pDevice, const libusb_device_descriptor& descripto
   return result;
 }
 
+void WriteSerialFrame(sp_port* pPort, uint8_t value, const char* pLabel)
+{
+  uint8_t frame[PINDMD2_HEADER_SIZE + PINDMD2_PLANES * PINDMD2_PLANE_SIZE];
+  frame[0] = 0x81;
+  frame[1] = 0xc3;
+  frame[2] = 0xe7;
+  frame[3] = 0x00;
+  memset(frame + PINDMD2_HEADER_SIZE, value, sizeof(frame) - PINDMD2_HEADER_SIZE);
+
+  const int result = (int)sp_blocking_write(pPort, frame, sizeof(frame), PINDMD2_TIMEOUT);
+  if (result < 0)
+  {
+    char* pMessage = sp_last_error_message();
+    printf("  %-16s failed: %s\n", pLabel, pMessage ? pMessage : "unknown error");
+    if (pMessage) sp_free_error_message(pMessage);
+    return;
+  }
+
+  sp_drain(pPort);
+  printf("  %-16s sent %d of %d bytes\n", pLabel, result, (int)sizeof(frame));
+}
+
+void TestSerialPorts()
+{
+  printf("\n=== Serial ports ===\n");
+
+  sp_port** ppPorts = nullptr;
+  if (sp_list_ports(&ppPorts) != SP_OK || !ppPorts)
+  {
+    printf("Unable to list serial ports\n");
+    return;
+  }
+
+  int matches = 0;
+  for (int i = 0; ppPorts[i]; i++)
+  {
+    sp_port* pPort = ppPorts[i];
+    int vendorId = 0;
+    int productId = 0;
+    const bool usb = sp_get_port_usb_vid_pid(pPort, &vendorId, &productId) == SP_OK;
+    const char* pDescription = sp_get_port_description(pPort);
+    const bool match = usb && vendorId == targetVendorId && productId == targetProductId;
+
+    if (usb)
+      printf("%s  %04x:%04x  %s%s\n", sp_get_port_name(pPort), vendorId, productId, pDescription ? pDescription : "",
+             match ? "  <-- target" : "");
+    else
+      printf("%s  (not USB)  %s\n", sp_get_port_name(pPort), pDescription ? pDescription : "");
+
+    if (!match) continue;
+    matches++;
+
+    const sp_return result = sp_open(pPort, SP_MODE_READ_WRITE);
+    if (result != SP_OK)
+    {
+      char* pMessage = sp_last_error_message();
+      printf("  %-16s failed: %s\n", "Open:", pMessage ? pMessage : "unknown error");
+      if (pMessage) sp_free_error_message(pMessage);
+      continue;
+    }
+
+    printf("  %-16s ok\n", "Open:");
+    sp_set_baudrate(pPort, 115200);
+    sp_set_bits(pPort, 8);
+    sp_set_parity(pPort, SP_PARITY_NONE);
+    sp_set_stopbits(pPort, 1);
+    sp_set_flowcontrol(pPort, SP_FLOWCONTROL_NONE);
+    sp_set_dtr(pPort, SP_DTR_ON);
+    sp_set_rts(pPort, SP_RTS_ON);
+
+    WriteSerialFrame(pPort, 0xff, "Write lit frame:");
+    std::this_thread::sleep_for(std::chrono::seconds(3));
+    WriteSerialFrame(pPort, 0x00, "Write blank:");
+
+    sp_close(pPort);
+  }
+
+  sp_free_port_list(ppPorts);
+
+  if (!matches) printf("No serial port matches %04x:%04x\n", targetVendorId, targetProductId);
+}
+
 }  // namespace
 
 int main(int argc, char* argv[])
@@ -251,6 +335,10 @@ int main(int argc, char* argv[])
   {
     writeFrames = true;
   }
+  else if (argc == 2 && strcmp(argv[1], "--serial") == 0)
+  {
+    writeSerial = true;
+  }
   else if (argc == 3)
   {
     targetVendorId = (uint16_t)strtoul(argv[1], nullptr, 16);
@@ -258,7 +346,7 @@ int main(int argc, char* argv[])
   }
   else if (argc != 1)
   {
-    printf("Usage: %s [--write | vendor-id-hex product-id-hex]\n", argv[0]);
+    printf("Usage: %s [--write | --serial | vendor-id-hex product-id-hex]\n", argv[0]);
     return 2;
   }
 
@@ -272,6 +360,8 @@ int main(int argc, char* argv[])
 #if defined(_WIN32) || defined(_WIN64)
   PrintWindowsDrivers();
 #endif
+
+  if (writeSerial) TestSerialPorts();
 
   printf("\n=== libusb debug log ===\n");
 
